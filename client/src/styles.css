@@ -185,5 +185,60 @@ input:focus, select:focus { border-color: #b4f07a; box-shadow: 0 0 0 3px rgb(180
 .admin-dashboard .danger-button { border: 1px solid #553532; color: #ff9b8f; background: #211514; }
 .admin-dashboard .danger-button:hover { border-color: #a6584d; background: #301b19; }
 .admin-dashboard .status-message { color: #b4f07a; }
+.schedule-form { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 20px 0 10px; }
+.schedule-form > label { color: #cdd2cc; }
+.weekday-picker { display: grid; gap: 8px; align-content: center; color: #cdd2cc; font-size: .82rem; font-weight: 700; }
+.weekday-picker > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.weekday-picker label { display: inline-flex; align-items: center; gap: 4px; color: #aeb7ae; font-size: .72rem; font-weight: 600; }
+.weekday-picker input { width: auto; accent-color: #b4f07a; }
+.schedule-form > button { border: 1px solid #b4f07a; border-radius: 10px; padding: 12px 17px; color: #11130e; background: #b4f07a; font-weight: 800; }
+.student-search { display: flex; gap: 10px; margin: 20px 0 10px; }
+.student-search input { flex: 1; }
+.student-edit-form { display: grid; grid-template-columns: repeat(5, 1fr) auto auto; gap: 10px; margin: 15px 0 10px; }
+.student-edit-form > button[type="submit"] { border: 1px solid #b4f07a; border-radius: 10px; padding: 12px 17px; color: #11130e; background: #b4f07a; font-weight: 800; }
+.allocation-form { display: grid; grid-template-columns: 1.1fr 1.5fr 1fr 1fr auto; gap: 10px; margin: 20px 0 10px; align-items: end; }
+.allocation-form > button { border: 1px solid #b4f07a; border-radius: 10px; padding: 12px 17px; color: #11130e; background: #b4f07a; font-weight: 800; }
+.capacity-summary { min-height: 43px; padding: 8px 10px; border: 1px solid #303833; border-radius: 10px; color: #9ba59b; font-size: .72rem; line-height: 1.35; }
+.capacity-summary strong { color: #b4f07a; }
+@media (max-width: 1050px) { .student-edit-form { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 1050px) { .allocation-form { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 850px) { .schedule-form { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 620px) { .schedule-form { grid-template-columns: 1fr; }.student-search { flex-direction: column; }.student-edit-form, .allocation-form { grid-template-columns: 1fr; } }
 @media (max-width: 850px) { .admin-dashboard .bus-form { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 620px) { .admin-dashboard { padding: 32px 16px 55px; }.admin-dashboard .topbar, .admin-dashboard .welcome-panel { align-items: flex-start; flex-direction: column; }.admin-dashboard .stats-grid, .admin-dashboard .bus-form { grid-template-columns: 1fr; }.admin-dashboard .bus-section { padding: 20px 16px; }.admin-dashboard .topbar-actions { width: 100%; justify-content: space-between; } }
+.role-dashboard { min-height: 100vh; padding: 48px clamp(20px, 7vw, 100px) 80px; color: #eef0ed; background: #08090a; }
+.role-topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; max-width: 1180px; margin: 0 auto 28px; }
+.role-topbar h1 { margin: 0; color: #f4f5f2; font-size: clamp(2.2rem, 5vw, 4.5rem); font-weight: 550; letter-spacing: -.07em; line-height: .95; }
+.role-muted { color: #89918b; line-height: 1.6; }
+.role-secondary-button { padding: 10px 15px; border: 1px solid #3a403b; border-radius: 10px; color: #e9ede8; background: #121514; }
+.role-secondary-button:hover { border-color: #839c73; color: #b4f07a; }
+.role-profile-grid, .transport-detail-grid, .driver-lower-grid { display: grid; gap: 14px; max-width: 1180px; margin: 0 auto; }
+.role-profile-grid { grid-template-columns: 1fr 1fr; }
+.role-card-panel { padding: 26px; border: 1px solid #282d2a; border-radius: 16px; background: #101212; box-shadow: 0 12px 30px rgb(0 0 0 / 12%); }
+.role-card-panel h2 { margin: 0 0 10px; color: #f0f3ee; font-size: 1.5rem; font-weight: 550; }
+.role-card-panel p { margin: 7px 0; color: #aeb6af; }
+.allocation-status-panel strong { display: block; margin: 15px 0 8px; color: #b4f07a; font-size: 2.4rem; font-weight: 550; }
+.transport-panel { max-width: 1180px; margin: 14px auto 0; }
+.panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 22px; }
+.role-status { display: inline-flex; padding: 8px 11px; border: 1px solid #64775b; border-radius: 999px; color: #b4f07a; background: rgb(180 240 122 / 6%); font-size: .75rem; font-weight: 700; }
+.transport-detail-grid { grid-template-columns: repeat(4, 1fr); margin: 0; }
+.transport-detail-grid > div { display: grid; gap: 7px; padding: 16px; border: 1px solid #252a27; border-radius: 12px; background: #0c0e0d; }
+.transport-detail-grid small, .passenger-row small, .stop-list small { color: #79827b; font-size: .7rem; }
+.transport-detail-grid strong { color: #f0f3ee; font-size: 1.1rem; }
+.transport-detail-grid span { color: #9da69e; font-size: .76rem; line-height: 1.4; }
+.empty-dashboard-panel { max-width: 1180px; margin: 14px auto 0; }
+.empty-dashboard-panel h2 { margin-top: 22px; font-size: 2rem; }
+.dashboard-loading { max-width: 1180px; margin: 20vh auto; color: #b4f07a; }
+.driver-schedule-list { max-width: 1180px; margin: 0 auto; }
+.driver-lower-grid { grid-template-columns: 1fr 1fr; margin: 24px 0 0; }
+.driver-lower-grid h3 { margin: 0 0 13px; color: #eef0ed; font-size: 1rem; }
+.stop-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.stop-list li, .passenger-row { display: flex; align-items: center; gap: 11px; padding: 10px; border: 1px solid #252a27; border-radius: 10px; background: #0c0e0d; }
+.stop-list li > span { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; color: #11130e; background: #b4f07a; font-size: .72rem; font-weight: 800; }
+.stop-list li div, .passenger-row div { display: grid; gap: 4px; }
+.stop-list strong, .passenger-row strong { color: #dfe5de; font-size: .82rem; }
+.passenger-list { display: grid; gap: 9px; }
+.passenger-row { justify-content: space-between; }
+.passenger-row > span { color: #b4f07a; font-size: .72rem; text-align: right; }
+@media (max-width: 850px) { .transport-detail-grid { grid-template-columns: 1fr 1fr; }.driver-lower-grid { grid-template-columns: 1fr; } }
+@media (max-width: 620px) { .role-dashboard { padding: 32px 16px 55px; }.role-topbar, .panel-heading { flex-direction: column; }.role-profile-grid, .transport-detail-grid { grid-template-columns: 1fr; }.role-card-panel { padding: 20px; }.passenger-row { align-items: flex-start; flex-direction: column; }.passenger-row > span { text-align: left; } }

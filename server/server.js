@@ -1,14 +1,26 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import cors from 'cors';
 import express from 'express';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { connectDatabase } from './config/db.js';
 import adminRoutes from './routes/adminRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import busRoutes from './routes/busRoutes.js';
 import driverRoutes from './routes/driverRoutes.js';
+import routeRoutes from './routes/routeRoutes.js';
+import stopRoutes from './routes/stopRoutes.js';
+import scheduleRoutes from './routes/scheduleRoutes.js';
+import studentRoutes from './routes/studentRoutes.js';
+import allocationRoutes from './routes/allocationRoutes.js';
+import studentDashboardRoutes from './routes/studentDashboardRoutes.js';
+import driverDashboardRoutes from './routes/driverDashboardRoutes.js';
+
+const serverDirectory = dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: join(serverDirectory, '.env') });
 
 const app = express();
-const port = Number(process.env.PORT || 5000);
+const port = Number(process.env.PORT || 5002);
 
 const allowedOrigin = process.env.CLIENT_URL || 'http://localhost:5173';
 
@@ -24,6 +36,13 @@ app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/buses', busRoutes);
 app.use('/api/drivers', driverRoutes);
+app.use('/api/routes', routeRoutes);
+app.use('/api/stops', stopRoutes);
+app.use('/api/schedules', scheduleRoutes);
+app.use('/api/students', studentRoutes);
+app.use('/api/allocations', allocationRoutes);
+app.use('/api/student', studentDashboardRoutes);
+app.use('/api/driver', driverDashboardRoutes);
 
 app.get('/api/health', (_request, response) => {
   response.json({

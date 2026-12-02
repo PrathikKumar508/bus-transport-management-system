@@ -23,7 +23,7 @@ npm run install:all
 npm run dev
 ```
 
-The backend runs on `http://localhost:5000` and the frontend runs on the Vite development port.
+The backend runs on `http://localhost:5002` and the frontend runs on the Vite development port.
 
 Copy `server/.env.example` to `server/.env` before starting the backend.
 

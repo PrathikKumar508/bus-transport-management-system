@@ -30,7 +30,8 @@ export async function createBus(request, response) {
   if (validationError) return response.status(400).json({ message: validationError });
 
   try {
-    const bus = await Bus.create({ ...request.body, capacity: Number(request.body.capacity) });
+    const { busNumber, registrationNumber, capacity, status } = request.body;
+    const bus = await Bus.create({ busNumber, registrationNumber, capacity: Number(capacity), status });
     return response.status(201).json({ bus });
   } catch (error) {
     if (error.code === 11000) return response.status(409).json({ message: 'Bus number or registration number already exists' });
@@ -43,9 +44,10 @@ export async function updateBus(request, response) {
   if (validationError) return response.status(400).json({ message: validationError });
 
   try {
+    const { busNumber, registrationNumber, capacity, status } = request.body;
     const bus = await Bus.findByIdAndUpdate(
       request.params.id,
-      { ...request.body, capacity: Number(request.body.capacity) },
+      { busNumber, registrationNumber, capacity: Number(capacity), status },
       { new: true, runValidators: true },
     );
     if (!bus) return response.status(404).json({ message: 'Bus not found' });
