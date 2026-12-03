@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import Student from '../models/Student.js';
 import User from '../models/User.js';
 import { authorize } from '../middleware/auth.js';
-import { getStudent, listStudents, updateStudent, updateStudentStatus } from '../controllers/studentController.js';
+import { getStudent, listStudents, updateStudent, updateStudentStatus, validateStudentInput } from '../controllers/studentController.js';
 
 const originals = new Map();
 
@@ -78,6 +78,68 @@ describe('student management', { concurrency: false }, () => {
     const status = response();
     await updateStudentStatus({ params: { id: student._id.toString() }, body: { isActive: false } }, status);
     assert.equal(status.statusCode, 200); assert.equal(user.isActive, false);
+  });
+
+  it('validates student name length and required fields', () => {
+    assert.equal(validateStudentInput({ studentId: 'ST-1', name: 'A', department: 'CSE', year: '1' }), 'Name must contain at least 2 characters');
+    assert.equal(validateStudentInput({ studentId: 'ST-1', name: '  A  ', department: 'CSE', year: '1' }), 'Name must contain at least 2 characters');
+    assert.equal(validateStudentInput({ studentId: 'ST-1', name: '   ', department: 'CSE', year: '1' }), 'Name is required');
+    assert.equal(validateStudentInput({ studentId: 'ST-1', name: 'Asha', department: 'CSE', year: '1', phone: 12345 }), 'Phone must be text');
+    assert.equal(validateStudentInput({ studentId: 'ST-1', name: 'Asha', department: 'CSE', year: '1' }), null);
+  });
+
+  it('escapes search filters when listing students', async () => {
+    let capturedFilter;
+    mock(Student, 'find', (filter) => { capturedFilter = filter; return query([]); });
+    const res = response();
+    await listStudents({ query: { search: 'ST.(01)' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(capturedFilter.$or[0].name.$regex, 'ST\\.\\(01\\)');
+    assert.equal(capturedFilter.$or[1].studentId.$regex, 'ST\\.\\(01\\)');
+  });
+
+  it('rolls back student changes if saving the linked User fails', async () => {
+    const student = {
+      _id: id(),
+      userId: id(),
+      studentId: 'OLD-01',
+      name: 'Old Name',
+      department: 'CSE',
+      year: '1',
+      phone: '111',
+      saveCalls: 0,
+      async save() {
+        this.saveCalls += 1;
+        return this;
+      },
+    };
+    const user = {
+      _id: student.userId,
+      role: 'student',
+      name: 'Old Name',
+      async save() {
+        throw new Error('User save failed');
+      },
+    };
+    mock(Student, 'findById', async () => student);
+    mock(User, 'findById', async () => user);
+    const res = response();
+    await updateStudent({ params: { id: student._id.toString() }, body: { studentId: 'NEW-01', name: 'New Name', department: 'ECE', year: '2', phone: '999' } }, res);
+    assert.equal(res.statusCode, 500);
+    assert.equal(student.saveCalls, 2);
+    assert.equal(student.studentId, 'OLD-01');
+    assert.equal(student.name, 'Old Name');
+    assert.equal(student.department, 'CSE');
+  });
+
+  it('rejects missing students and non-boolean status updates', async () => {
+    mock(Student, 'findById', () => query(null));
+    const missingGet = response();
+    await getStudent({ params: { id: id().toString() } }, missingGet);
+    assert.equal(missingGet.statusCode, 404);
+    const badStatus = response();
+    await updateStudentStatus({ params: { id: id().toString() }, body: { isActive: 'false' } }, badStatus);
+    assert.equal(badStatus.statusCode, 400);
   });
 
   it('blocks non-admin student management access', () => {

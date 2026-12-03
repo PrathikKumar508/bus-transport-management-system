@@ -15,6 +15,7 @@ function validateStudentInput(body) {
   if (!studentId || !name || !department || !year) return 'Student ID, name, department and year are required';
   if (typeof studentId !== 'string' || !studentId.trim()) return 'Student ID is required';
   if (typeof name !== 'string' || !name.trim()) return 'Name is required';
+  if (name.trim().length < 2) return 'Name must contain at least 2 characters';
   if (typeof department !== 'string' || !department.trim()) return 'Department is required';
   if (typeof year !== 'string' || !year.trim()) return 'Year is required';
   if (phone !== undefined && typeof phone !== 'string') return 'Phone must be text';
@@ -93,21 +94,35 @@ export async function updateStudent(request, response) {
     if (!user || user.role !== 'student') return response.status(409).json({ message: 'Student account link is invalid' });
 
     const profile = {
-      studentId: request.body.studentId,
-      name: request.body.name,
-      department: request.body.department,
-      year: request.body.year,
-      phone: request.body.phone,
+      studentId: request.body.studentId.trim(),
+      name: request.body.name.trim(),
+      department: request.body.department.trim(),
+      year: request.body.year.trim(),
+      phone: request.body.phone !== undefined ? request.body.phone.trim() : undefined,
+    };
+    const previousStudent = {
+      studentId: student.studentId,
+      name: student.name,
+      department: student.department,
+      year: student.year,
+      phone: student.phone,
     };
     Object.assign(student, profile);
     await student.save();
     user.name = profile.name;
-    await user.save();
+    try {
+      await user.save();
+    } catch (userError) {
+      Object.assign(student, previousStudent);
+      await student.save().catch(() => {});
+      throw userError;
+    }
 
     const updated = await populatedStudentQuery(Student.findById(student._id));
     return response.json({ student: safeStudent(updated) });
   } catch (error) {
     if (duplicateError(error)) return response.status(409).json({ message: 'Student ID already exists' });
+    if (error?.name === 'ValidationError') return response.status(400).json({ message: error.message });
     return response.status(500).json({ message: 'Unable to update student' });
   }
 }

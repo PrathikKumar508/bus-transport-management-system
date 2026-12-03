@@ -10,7 +10,7 @@ import Stop from '../models/Stop.js';
 import Student from '../models/Student.js';
 import User from '../models/User.js';
 import { authorize } from '../middleware/auth.js';
-import { cancelAllocation, createAllocation, reserveBusCapacity, validateAllocationInput } from '../controllers/allocationController.js';
+import { cancelAllocation, createAllocation, getAllocation, listAllocations, reserveBusCapacity, validateAllocationInput } from '../controllers/allocationController.js';
 
 const originals = new Map();
 
@@ -51,6 +51,7 @@ function mockReferences(set) {
   mock(User, 'findById', async () => set.user);
   mock(Bus, 'findById', async () => set.bus);
   mock(Driver, 'findById', async () => set.driver);
+  mock(Allocation, 'exists', async () => null);
 }
 
 afterEach(() => {
@@ -109,11 +110,57 @@ describe('allocation rules', { concurrency: false }, () => {
     assert.equal(second.statusCode, 400); assert.match(second.body.message, /does not match/);
   });
 
-  it('cancels an active allocation and releases its bus reservation', async () => {
-    const allocation = { _id: id(), scheduleId: id(), status: 'cancelled' }; const schedule = { busId: id() }; let released = false;
+  it('rejects duplicate active allocation before reserving bus capacity', async () => {
+    const set = referenceSet(); mockReferences(set); let updateCalls = 0;
+    mock(Allocation, 'exists', async () => ({ _id: id() }));
+    mock(Bus, 'updateOne', async () => { updateCalls += 1; return { modifiedCount: 1 }; });
+    const res = response();
+    await createAllocation({ body: { studentId: set.values.studentId.toString(), scheduleId: set.values.scheduleId.toString(), routeId: set.values.routeId.toString(), stopId: set.values.stopId.toString() } }, res);
+    assert.equal(res.statusCode, 409); assert.equal(updateCalls, 0);
+    assert.match(res.body.message, /already has an active allocation/);
+  });
+
+  it('returns 409 when bus capacity has been reached', async () => {
+    const set = referenceSet(); mockReferences(set);
+    mock(Bus, 'updateOne', async () => ({ modifiedCount: 0 }));
+    const res = response();
+    await createAllocation({ body: { studentId: set.values.studentId.toString(), scheduleId: set.values.scheduleId.toString(), routeId: set.values.routeId.toString(), stopId: set.values.stopId.toString() } }, res);
+    assert.equal(res.statusCode, 409);
+    assert.match(res.body.message, /Bus capacity/);
+  });
+
+  it('rejects stops that do not belong to the selected route and inactive references', async () => {
+    const wrongStop = referenceSet(); wrongStop.stop.routeId = id(); mockReferences(wrongStop); const stopRes = response();
+    await createAllocation({ body: { studentId: wrongStop.values.studentId.toString(), scheduleId: wrongStop.values.scheduleId.toString(), routeId: wrongStop.values.routeId.toString(), stopId: wrongStop.values.stopId.toString() } }, stopRes);
+    assert.equal(stopRes.statusCode, 400); assert.match(stopRes.body.message, /Stop does not belong/);
+    const maintenanceBus = referenceSet(); maintenanceBus.bus.status = 'maintenance'; mockReferences(maintenanceBus); const busRes = response();
+    await createAllocation({ body: { studentId: maintenanceBus.values.studentId.toString(), scheduleId: maintenanceBus.values.scheduleId.toString(), routeId: maintenanceBus.values.routeId.toString(), stopId: maintenanceBus.values.stopId.toString() } }, busRes);
+    assert.equal(busRes.statusCode, 400); assert.match(busRes.body.message, /bus is not active/i);
+    const inactiveDriver = referenceSet(); inactiveDriver.driver.status = 'inactive'; mockReferences(inactiveDriver); const driverRes = response();
+    await createAllocation({ body: { studentId: inactiveDriver.values.studentId.toString(), scheduleId: inactiveDriver.values.scheduleId.toString(), routeId: inactiveDriver.values.routeId.toString(), stopId: inactiveDriver.values.stopId.toString() } }, driverRes);
+    assert.equal(driverRes.statusCode, 400); assert.match(driverRes.body.message, /driver is inactive/i);
+  });
+
+  it('cancels an active allocation, releases its bus reservation, and returns populated allocation', async () => {
+    const allocation = { _id: id(), scheduleId: id(), status: 'cancelled' }; const populated = { ...allocation, studentId: { studentId: 'ST-1', name: 'Student' } }; const schedule = { busId: id() }; let released = false;
     mock(Allocation, 'findOneAndUpdate', async () => allocation); mock(Schedule, 'findById', async () => schedule); mock(Bus, 'updateOne', async () => { released = true; return { modifiedCount: 1 }; });
+    mock(Allocation, 'findById', () => query(populated));
     const res = response(); await cancelAllocation({ params: { id: allocation._id.toString() } }, res);
-    assert.equal(res.statusCode, 200); assert.equal(released, true);
+    assert.equal(res.statusCode, 200); assert.equal(released, true); assert.equal(res.body.allocation.studentId.studentId, 'ST-1');
+  });
+
+  it('handles cancel not found and list/get validation errors', async () => {
+    mock(Allocation, 'findOneAndUpdate', async () => null);
+    const notFoundCancel = response();
+    await cancelAllocation({ params: { id: id().toString() } }, notFoundCancel);
+    assert.equal(notFoundCancel.statusCode, 404);
+    const badList = response();
+    await listAllocations({ query: { status: 'pending' } }, badList);
+    assert.equal(badList.statusCode, 400);
+    mock(Allocation, 'findById', () => query(null));
+    const notFoundGet = response();
+    await getAllocation({ params: { id: id().toString() } }, notFoundGet);
+    assert.equal(notFoundGet.statusCode, 404);
   });
 
   it('blocks non-admin access', () => {
