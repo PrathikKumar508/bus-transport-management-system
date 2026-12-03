@@ -9,7 +9,7 @@ import Student from '../models/Student.js';
 import User from '../models/User.js';
 
 function validId(id) {
-  return mongoose.isValidObjectId(id);
+  return (typeof id === 'string' || id instanceof mongoose.Types.ObjectId) && mongoose.isValidObjectId(id);
 }
 
 function validateAllocationInput(body) {
@@ -122,11 +122,14 @@ export async function createAllocation(request, response) {
   try {
     const references = await loadAllocationReferences(request.body);
     if (references.message) return response.status(400).json({ message: references.message });
+    const existingActive = await Allocation.exists({ studentId: request.body.studentId, status: 'active' });
+    if (existingActive) return response.status(409).json({ message: 'Student already has an active allocation' });
     const reserved = await reserveBusCapacity(references.bus);
     if (!reserved) return response.status(409).json({ message: 'Bus capacity has been reached' });
     reservedBusId = references.bus._id;
     const { studentId, scheduleId, routeId, stopId } = request.body;
     const allocation = await Allocation.create({ studentId, scheduleId, routeId, stopId, status: 'active' });
+    reservedBusId = null;
     const populated = await populatedAllocationQuery(Allocation.findById(allocation._id));
     return response.status(201).json({ allocation: populated });
   } catch (error) {
@@ -146,8 +149,9 @@ export async function cancelAllocation(request, response) {
     );
     if (!allocation) return response.status(404).json({ message: 'Active allocation not found' });
     const schedule = await Schedule.findById(allocation.scheduleId);
-    if (schedule) await releaseBusCapacity(schedule.busId);
-    return response.json({ allocation, message: 'Allocation cancelled successfully' });
+    if (schedule?.busId) await releaseBusCapacity(schedule.busId);
+    const populated = await populatedAllocationQuery(Allocation.findById(allocation._id));
+    return response.json({ allocation: populated || allocation, message: 'Allocation cancelled successfully' });
   } catch (_error) {
     return response.status(500).json({ message: 'Unable to cancel allocation' });
   }
