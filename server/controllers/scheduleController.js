@@ -1,14 +1,14 @@
 import mongoose from 'mongoose';
+import Allocation from '../models/Allocation.js';
 import Bus from '../models/Bus.js';
 import Driver from '../models/Driver.js';
 import Route from '../models/Route.js';
-import Schedule from '../models/Schedule.js';
-import { weekdays } from '../models/Schedule.js';
+import Schedule, { weekdays } from '../models/Schedule.js';
 
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function validId(id) {
-  return mongoose.isValidObjectId(id);
+  return (typeof id === 'string' || id instanceof mongoose.Types.ObjectId) && mongoose.isValidObjectId(id);
 }
 
 function minutes(time) {
@@ -17,18 +17,36 @@ function minutes(time) {
 }
 
 function validateScheduleInput(body) {
+  if (!body || typeof body !== 'object') {
+    return 'Bus, driver, route, departure time, arrival time and weekdays are required';
+  }
   const { busId, driverId, routeId, departureTime, arrivalTime, daysOfWeek, isActive } = body;
   if (!busId || !driverId || !routeId || !departureTime || !arrivalTime || !Array.isArray(daysOfWeek)) {
     return 'Bus, driver, route, departure time, arrival time and weekdays are required';
   }
   if (![busId, driverId, routeId].every(validId)) return 'Bus, driver or route ID is invalid';
-  if (!timePattern.test(departureTime) || !timePattern.test(arrivalTime)) return 'Times must use HH:mm format';
+  if (typeof departureTime !== 'string' || typeof arrivalTime !== 'string' || !timePattern.test(departureTime) || !timePattern.test(arrivalTime)) {
+    return 'Times must use HH:mm format';
+  }
   if (minutes(arrivalTime) <= minutes(departureTime)) return 'Arrival time must be later than departure time';
   if (!daysOfWeek.length || daysOfWeek.some((day) => !weekdays.includes(day)) || new Set(daysOfWeek).size !== daysOfWeek.length) {
     return 'Weekdays must be valid, non-duplicate weekday names';
   }
   if (isActive !== undefined && typeof isActive !== 'boolean') return 'isActive must be boolean';
   return null;
+}
+
+function buildSchedulePayload(body) {
+  const payload = {
+    busId: body.busId,
+    driverId: body.driverId,
+    routeId: body.routeId,
+    departureTime: body.departureTime,
+    arrivalTime: body.arrivalTime,
+    daysOfWeek: [...body.daysOfWeek],
+  };
+  if (body.isActive !== undefined) payload.isActive = body.isActive;
+  return payload;
 }
 
 async function findReferences({ busId, driverId, routeId }) {
@@ -63,8 +81,8 @@ async function conflictFor(scheduleInput, excludeId) {
   for (const existing of schedules) {
     if (excludeId && existing._id.toString() === excludeId.toString()) continue;
     if (!overlaps(scheduleInput, existing)) continue;
-    const sameBus = existing.busId.toString() === scheduleInput.busId.toString();
-    const sameDriver = existing.driverId.toString() === scheduleInput.driverId.toString();
+    const sameBus = existing.busId?.toString() === scheduleInput.busId.toString();
+    const sameDriver = existing.driverId?.toString() === scheduleInput.driverId.toString();
     if (sameBus) return 'Bus has an overlapping active schedule on a common weekday';
     if (sameDriver) return 'Driver has an overlapping active schedule on a common weekday';
   }
@@ -77,9 +95,21 @@ function populatedScheduleQuery(query) {
     .populate('routeId', 'name isActive');
 }
 
-export async function listSchedules(_request, response) {
+export async function listSchedules(request, response) {
+  const filter = {};
+  const query = request?.query || {};
+  for (const field of ['busId', 'driverId', 'routeId']) {
+    if (query[field]) {
+      if (!validId(query[field])) return response.status(400).json({ message: `Invalid ${field}` });
+      filter[field] = query[field];
+    }
+  }
+  if (query.isActive !== undefined) {
+    if (!['true', 'false'].includes(query.isActive)) return response.status(400).json({ message: 'Invalid isActive filter' });
+    filter.isActive = query.isActive === 'true';
+  }
   try {
-    const schedules = await populatedScheduleQuery(Schedule.find().sort({ isActive: -1, departureTime: 1 }));
+    const schedules = await populatedScheduleQuery(Schedule.find(filter).sort({ isActive: -1, departureTime: 1 }));
     return response.json({ schedules });
   } catch (_error) {
     return response.status(500).json({ message: 'Unable to load schedules' });
@@ -103,13 +133,14 @@ export async function createSchedule(request, response) {
   try {
     const references = await findReferences(request.body);
     if (references.message) return response.status(400).json({ message: references.message });
-    const conflict = await conflictFor(request.body);
+    const conflict = request.body.isActive === false ? null : await conflictFor(request.body);
     if (conflict) return response.status(409).json({ message: conflict });
-    const schedule = await Schedule.create(request.body);
+    const schedule = await Schedule.create(buildSchedulePayload(request.body));
     const populated = await populatedScheduleQuery(Schedule.findById(schedule._id));
     return response.status(201).json({ schedule: populated });
   } catch (error) {
     if (error?.code === 11000) return response.status(409).json({ message: 'Schedule already exists' });
+    if (error?.name === 'ValidationError') return response.status(400).json({ message: error.message });
     return response.status(500).json({ message: 'Unable to create schedule' });
   }
 }
@@ -119,15 +150,25 @@ export async function updateSchedule(request, response) {
   const validationError = validateScheduleInput(request.body);
   if (validationError) return response.status(400).json({ message: validationError });
   try {
+    const existing = await Schedule.findById(request.params.id);
+    if (!existing) return response.status(404).json({ message: 'Schedule not found' });
+    const existingRouteId = existing.routeId?._id?.toString() || existing.routeId?.toString();
+    if (existingRouteId && existingRouteId !== request.body.routeId.toString()) {
+      const activeAllocationCount = await Allocation.countDocuments({ scheduleId: request.params.id, status: 'active' });
+      if (activeAllocationCount > 0) {
+        return response.status(409).json({ message: 'Cannot change route for a schedule with active student allocations' });
+      }
+    }
     const references = await findReferences(request.body);
     if (references.message) return response.status(400).json({ message: references.message });
     const conflict = request.body.isActive === false ? null : await conflictFor(request.body, request.params.id);
     if (conflict) return response.status(409).json({ message: conflict });
-    const schedule = await Schedule.findByIdAndUpdate(request.params.id, request.body, { new: true, runValidators: true });
+    const schedule = await Schedule.findByIdAndUpdate(request.params.id, buildSchedulePayload(request.body), { new: true, runValidators: true });
     if (!schedule) return response.status(404).json({ message: 'Schedule not found' });
     const populated = await populatedScheduleQuery(Schedule.findById(schedule._id));
     return response.json({ schedule: populated });
-  } catch (_error) {
+  } catch (error) {
+    if (error?.name === 'ValidationError') return response.status(400).json({ message: error.message });
     return response.status(500).json({ message: 'Unable to update schedule' });
   }
 }
