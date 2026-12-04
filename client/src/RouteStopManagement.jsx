@@ -4,18 +4,467 @@ import { apiUrl, authHeaders } from './api.js';
 const emptyRoute = { name: '', description: '', isActive: true };
 const emptyStop = { routeId: '', name: '', sequence: '', pickupTime: '' };
 
-export default function RouteStopManagement() {
-  const [routes, setRoutes] = useState([]); const [stops, setStops] = useState([]);
-  const [routeForm, setRouteForm] = useState(emptyRoute); const [stopForm, setStopForm] = useState(emptyStop);
-  const [editingRouteId, setEditingRouteId] = useState(null); const [editingStopId, setEditingStopId] = useState(null);
-  const [routeMessage, setRouteMessage] = useState(''); const [stopMessage, setStopMessage] = useState('');
+function referenceId(reference) {
+  if (!reference) return '';
+  if (typeof reference === 'string') return reference;
+  return reference._id || '';
+}
 
-  async function loadRoutes() { const response = await fetch(apiUrl('/routes'), { headers: authHeaders() }); const data = await response.json(); if (!response.ok) throw new Error(data.message || 'Unable to load routes'); setRoutes(data.routes); }
-  async function loadStops() { const response = await fetch(apiUrl('/stops'), { headers: authHeaders() }); const data = await response.json(); if (!response.ok) throw new Error(data.message || 'Unable to load stops'); setStops(data.stops); }
-  useEffect(() => { loadRoutes().catch((error) => setRouteMessage(error.message)); loadStops().catch((error) => setStopMessage(error.message)); }, []);
-  async function saveRoute(event) { event.preventDefault(); setRouteMessage('Saving route...'); try { const response = await fetch(apiUrl(`/routes${editingRouteId ? `/${editingRouteId}` : ''}`), { method: editingRouteId ? 'PUT' : 'POST', headers: authHeaders(true), body: JSON.stringify(routeForm) }); const data = await response.json(); if (!response.ok) throw new Error(data.message || 'Unable to save route'); await loadRoutes(); window.dispatchEvent(new Event('ctms:routes-updated')); setRouteForm(emptyRoute); setEditingRouteId(null); setRouteMessage('Route saved successfully.'); } catch (error) { setRouteMessage(error.message); } }
-  async function deleteRoute(id) { if (!window.confirm('Delete this route? Routes with stops must be deactivated instead.')) return; const response = await fetch(apiUrl(`/routes/${id}`), { method: 'DELETE', headers: authHeaders() }); const data = await response.json(); if (!response.ok) { setRouteMessage(data.message || 'Unable to delete route'); return; } await loadRoutes(); await loadStops(); setRouteMessage('Route deleted successfully.'); }
-  async function saveStop(event) { event.preventDefault(); setStopMessage('Saving stop...'); try { const response = await fetch(apiUrl(editingStopId ? `/stops/${editingStopId}` : `/routes/${stopForm.routeId}/stops`), { method: editingStopId ? 'PUT' : 'POST', headers: authHeaders(true), body: JSON.stringify(stopForm) }); const data = await response.json(); if (!response.ok) throw new Error(data.message || 'Unable to save stop'); await loadStops(); setStopForm(emptyStop); setEditingStopId(null); setStopMessage('Stop saved successfully.'); } catch (error) { setStopMessage(error.message); } }
-  async function deleteStop(id) { if (!window.confirm('Delete this stop?')) return; const response = await fetch(apiUrl(`/stops/${id}`), { method: 'DELETE', headers: authHeaders() }); const data = await response.json(); if (!response.ok) { setStopMessage(data.message || 'Unable to delete stop'); return; } await loadStops(); setStopMessage('Stop deleted successfully.'); }
-  return <><section className="bus-section"><div><p className="eyebrow">Network records</p><h2>Route management</h2></div><form className="bus-form route-form" onSubmit={saveRoute}><input placeholder="Route name" value={routeForm.name} onChange={(event) => setRouteForm({ ...routeForm, name: event.target.value })} required /><input placeholder="Description (optional)" value={routeForm.description} onChange={(event) => setRouteForm({ ...routeForm, description: event.target.value })} /><select value={String(routeForm.isActive)} onChange={(event) => setRouteForm({ ...routeForm, isActive: event.target.value === 'true' })}><option value="true">Active</option><option value="false">Inactive</option></select><button type="submit">{editingRouteId ? 'Update route' : 'Add route'}</button></form>{routeMessage && <p className="status-message">{routeMessage}</p>}<div className="table-wrap"><table><thead><tr><th>Name</th><th>Description</th><th>Status</th><th>Action</th></tr></thead><tbody>{routes.map((route) => <tr key={route._id}><td>{route.name}</td><td>{route.description || '—'}</td><td>{route.isActive === false ? 'Inactive' : 'Active'}</td><td><button className="secondary-button" onClick={() => { setEditingRouteId(route._id); setRouteForm({ name: route.name, description: route.description || '', isActive: route.isActive !== false }); }}>Edit</button> <button className="danger-button" onClick={() => deleteRoute(route._id)}>Delete</button></td></tr>)}{!routes.length && <tr><td colSpan="4" className="empty-cell">No routes have been added yet.</td></tr>}</tbody></table></div></section><section className="bus-section"><div><p className="eyebrow">Network records</p><h2>Stop management</h2></div><form className="bus-form stop-form" onSubmit={saveStop}><select value={stopForm.routeId} onChange={(event) => setStopForm({ ...stopForm, routeId: event.target.value })} required><option value="">Select route</option>{routes.map((route) => <option key={route._id} value={route._id}>{route.name}</option>)}</select><input placeholder="Stop name" value={stopForm.name} onChange={(event) => setStopForm({ ...stopForm, name: event.target.value })} required /><input type="number" min="1" placeholder="Sequence" value={stopForm.sequence} onChange={(event) => setStopForm({ ...stopForm, sequence: event.target.value })} required /><input placeholder="Pickup time (optional)" value={stopForm.pickupTime} onChange={(event) => setStopForm({ ...stopForm, pickupTime: event.target.value })} /><button type="submit">{editingStopId ? 'Update stop' : 'Add stop'}</button></form>{stopMessage && <p className="status-message">{stopMessage}</p>}<div className="table-wrap"><table><thead><tr><th>Route</th><th>Stop</th><th>Sequence</th><th>Pickup time</th><th>Action</th></tr></thead><tbody>{stops.map((stop) => <tr key={stop._id}><td>{stop.routeId?.name || 'Unknown route'}</td><td>{stop.name}</td><td>{stop.sequence}</td><td>{stop.pickupTime || '—'}</td><td><button className="secondary-button" onClick={() => { setEditingStopId(stop._id); setStopForm({ routeId: stop.routeId?._id || stop.routeId, name: stop.name, sequence: stop.sequence, pickupTime: stop.pickupTime || '' }); }}>Edit</button> <button className="danger-button" onClick={() => deleteStop(stop._id)}>Delete</button></td></tr>)}{!stops.length && <tr><td colSpan="5" className="empty-cell">No stops have been added yet.</td></tr>}</tbody></table></div></section></>;
+export default function RouteStopManagement() {
+  const [routes, setRoutes] = useState([]);
+  const [stops, setStops] = useState([]);
+  const [routeForm, setRouteForm] = useState(emptyRoute);
+  const [stopForm, setStopForm] = useState(emptyStop);
+  const [editingRouteId, setEditingRouteId] = useState(null);
+  const [editingStopId, setEditingStopId] = useState(null);
+  const [routeFilter, setRouteFilter] = useState('');
+  const [loadingRoutes, setLoadingRoutes] = useState(true);
+  const [loadingStops, setLoadingStops] = useState(true);
+  const [savingRoute, setSavingRoute] = useState(false);
+  const [savingStop, setSavingStop] = useState(false);
+  const [routeMessage, setRouteMessage] = useState('');
+  const [stopMessage, setStopMessage] = useState('');
+
+  async function loadRoutes() {
+    setLoadingRoutes(true);
+    try {
+      const response = await fetch(apiUrl('/routes'), { headers: authHeaders() });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Unable to load routes');
+      setRoutes(data.routes || []);
+    } finally {
+      setLoadingRoutes(false);
+    }
+  }
+
+  async function loadStops(selectedRouteId = routeFilter) {
+    setLoadingStops(true);
+    try {
+      const suffix = selectedRouteId ? `?routeId=${encodeURIComponent(selectedRouteId)}` : '';
+      const response = await fetch(apiUrl(`/stops${suffix}`), { headers: authHeaders() });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Unable to load stops');
+      setStops(data.stops || []);
+    } finally {
+      setLoadingStops(false);
+    }
+  }
+
+  useEffect(() => {
+    loadRoutes().catch((error) => setRouteMessage(error.message));
+    loadStops('').catch((error) => setStopMessage(error.message));
+  }, []);
+
+  function cancelRouteEdit() {
+    setEditingRouteId(null);
+    setRouteForm(emptyRoute);
+    setRouteMessage('');
+  }
+
+  function cancelStopEdit() {
+    setEditingStopId(null);
+    setStopForm(emptyStop);
+    setStopMessage('');
+  }
+
+  async function saveRoute(event) {
+    event.preventDefault();
+    const trimmedName = routeForm.name.trim();
+    if (trimmedName.length < 2) {
+      setRouteMessage('Route name must be at least 2 characters.');
+      return;
+    }
+
+    setSavingRoute(true);
+    setRouteMessage('Saving route...');
+    try {
+      const response = await fetch(apiUrl(`/routes${editingRouteId ? `/${editingRouteId}` : ''}`), {
+        method: editingRouteId ? 'PUT' : 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({
+          name: trimmedName,
+          description: routeForm.description.trim(),
+          isActive: routeForm.isActive,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Unable to save route');
+      await Promise.all([loadRoutes(), loadStops(routeFilter)]);
+      window.dispatchEvent(new Event('ctms:routes-updated'));
+      setRouteForm(emptyRoute);
+      setEditingRouteId(null);
+      setRouteMessage(editingRouteId ? 'Route updated successfully.' : 'Route saved successfully.');
+    } catch (error) {
+      setRouteMessage(error.message || 'Unable to save route');
+    } finally {
+      setSavingRoute(false);
+    }
+  }
+
+  async function toggleRouteStatus(route) {
+    const nextActive = route.isActive === false;
+    if (!nextActive && !window.confirm(`Deactivate route "${route.name}"?`)) return;
+    setRouteMessage(nextActive ? 'Activating route...' : 'Deactivating route...');
+    try {
+      const response = await fetch(apiUrl(`/routes/${route._id}`), {
+        method: 'PUT',
+        headers: authHeaders(true),
+        body: JSON.stringify({
+          name: route.name,
+          description: route.description || '',
+          isActive: nextActive,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Unable to update route status');
+      await loadRoutes();
+      window.dispatchEvent(new Event('ctms:routes-updated'));
+      if (editingRouteId === route._id) {
+        setRouteForm((current) => ({ ...current, isActive: nextActive }));
+      }
+      setRouteMessage(nextActive ? 'Route activated successfully.' : 'Route deactivated successfully.');
+    } catch (error) {
+      setRouteMessage(error.message || 'Unable to update route status');
+    }
+  }
+
+  async function deleteRoute(id) {
+    if (!window.confirm('Delete this route? Routes with stops, schedules, or active allocations must be deactivated instead.')) return;
+    try {
+      const response = await fetch(apiUrl(`/routes/${id}`), { method: 'DELETE', headers: authHeaders() });
+      const data = await response.json();
+      if (!response.ok) {
+        setRouteMessage(data.message || 'Unable to delete route');
+        return;
+      }
+      if (editingRouteId === id) {
+        setEditingRouteId(null);
+        setRouteForm(emptyRoute);
+      }
+      const nextFilter = routeFilter === id ? '' : routeFilter;
+      if (nextFilter !== routeFilter) setRouteFilter('');
+      await Promise.all([loadRoutes(), loadStops(nextFilter)]);
+      window.dispatchEvent(new Event('ctms:routes-updated'));
+      setRouteMessage('Route deleted successfully.');
+    } catch (error) {
+      setRouteMessage(error.message || 'Unable to delete route');
+    }
+  }
+
+  async function saveStop(event) {
+    event.preventDefault();
+    const trimmedName = stopForm.name.trim();
+    const sequenceNumber = Number(stopForm.sequence);
+    if (!stopForm.routeId) {
+      setStopMessage('Please select a route.');
+      return;
+    }
+    if (trimmedName.length < 2) {
+      setStopMessage('Stop name must be at least 2 characters.');
+      return;
+    }
+    if (!Number.isInteger(sequenceNumber) || sequenceNumber < 1) {
+      setStopMessage('Sequence must be a positive whole number.');
+      return;
+    }
+
+    setSavingStop(true);
+    setStopMessage('Saving stop...');
+    try {
+      const response = await fetch(
+        apiUrl(editingStopId ? `/stops/${editingStopId}` : `/routes/${stopForm.routeId}/stops`),
+        {
+          method: editingStopId ? 'PUT' : 'POST',
+          headers: authHeaders(true),
+          body: JSON.stringify({
+            routeId: stopForm.routeId,
+            name: trimmedName,
+            sequence: sequenceNumber,
+            pickupTime: stopForm.pickupTime.trim(),
+          }),
+        },
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Unable to save stop');
+      await loadStops(routeFilter);
+      setStopForm(emptyStop);
+      setEditingStopId(null);
+      setStopMessage(editingStopId ? 'Stop updated successfully.' : 'Stop saved successfully.');
+    } catch (error) {
+      setStopMessage(error.message || 'Unable to save stop');
+    } finally {
+      setSavingStop(false);
+    }
+  }
+
+  async function deleteStop(id) {
+    if (!window.confirm('Delete this stop?')) return;
+    try {
+      const response = await fetch(apiUrl(`/stops/${id}`), { method: 'DELETE', headers: authHeaders() });
+      const data = await response.json();
+      if (!response.ok) {
+        setStopMessage(data.message || 'Unable to delete stop');
+        return;
+      }
+      if (editingStopId === id) {
+        setEditingStopId(null);
+        setStopForm(emptyStop);
+      }
+      await loadStops(routeFilter);
+      setStopMessage('Stop deleted successfully.');
+    } catch (error) {
+      setStopMessage(error.message || 'Unable to delete stop');
+    }
+  }
+
+  async function handleFilterChange(nextRouteId) {
+    setRouteFilter(nextRouteId);
+    setStopMessage('');
+    try {
+      await loadStops(nextRouteId);
+    } catch (error) {
+      setStopMessage(error.message || 'Unable to load stops');
+    }
+  }
+
+  return (
+    <>
+      <section className="bus-section">
+        <div>
+          <p className="eyebrow">Network records</p>
+          <h2>Route management</h2>
+        </div>
+        <form className="bus-form route-form" onSubmit={saveRoute}>
+          <input
+            placeholder="Route name"
+            value={routeForm.name}
+            onChange={(event) => setRouteForm({ ...routeForm, name: event.target.value })}
+            required
+          />
+          <input
+            placeholder="Description (optional)"
+            value={routeForm.description}
+            onChange={(event) => setRouteForm({ ...routeForm, description: event.target.value })}
+          />
+          <select
+            aria-label="Route status"
+            value={String(routeForm.isActive)}
+            onChange={(event) => setRouteForm({ ...routeForm, isActive: event.target.value === 'true' })}
+          >
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+          </select>
+          <button type="submit" disabled={savingRoute}>
+            {savingRoute ? 'Saving...' : editingRouteId ? 'Update route' : 'Add route'}
+          </button>
+          {editingRouteId && (
+            <button type="button" className="secondary-button" onClick={cancelRouteEdit}>
+              Cancel
+            </button>
+          )}
+        </form>
+        {routeMessage && <p className="status-message">{routeMessage}</p>}
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Description</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loadingRoutes ? (
+                <tr>
+                  <td colSpan="4" className="empty-cell">Loading routes...</td>
+                </tr>
+              ) : (
+                routes.map((route) => {
+                  const isActive = route.isActive !== false;
+                  return (
+                    <tr key={route._id}>
+                      <td>{route.name}</td>
+                      <td>{route.description || '—'}</td>
+                      <td>{isActive ? 'Active' : 'Inactive'}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => {
+                            setEditingRouteId(route._id);
+                            setRouteForm({
+                              name: route.name,
+                              description: route.description || '',
+                              isActive,
+                            });
+                            setRouteMessage('');
+                          }}
+                        >
+                          Edit
+                        </button>{' '}
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => toggleRouteStatus(route)}
+                        >
+                          {isActive ? 'Deactivate' : 'Activate'}
+                        </button>{' '}
+                        <button
+                          type="button"
+                          className="danger-button"
+                          onClick={() => deleteRoute(route._id)}
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+              {!loadingRoutes && !routes.length && (
+                <tr>
+                  <td colSpan="4" className="empty-cell">No routes have been added yet.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="bus-section">
+        <div>
+          <p className="eyebrow">Network records</p>
+          <h2>Stop management</h2>
+        </div>
+        <form className="bus-form stop-form" onSubmit={saveStop}>
+          <select
+            aria-label="Route"
+            value={stopForm.routeId}
+            onChange={(event) => setStopForm({ ...stopForm, routeId: event.target.value })}
+            required
+          >
+            <option value="">Select route</option>
+            {routes.map((route) => (
+              <option key={route._id} value={route._id}>
+                {route.name}{route.isActive === false ? ' (Inactive)' : ''}
+              </option>
+            ))}
+          </select>
+          <input
+            placeholder="Stop name"
+            value={stopForm.name}
+            onChange={(event) => setStopForm({ ...stopForm, name: event.target.value })}
+            required
+          />
+          <input
+            type="number"
+            min="1"
+            step="1"
+            placeholder="Sequence"
+            value={stopForm.sequence}
+            onChange={(event) => setStopForm({ ...stopForm, sequence: event.target.value })}
+            required
+          />
+          <input
+            placeholder="Pickup time (e.g. 07:30)"
+            title="Optional pickup time (e.g. 07:30)"
+            value={stopForm.pickupTime}
+            onChange={(event) => setStopForm({ ...stopForm, pickupTime: event.target.value })}
+          />
+          <button type="submit" disabled={savingStop}>
+            {savingStop ? 'Saving...' : editingStopId ? 'Update stop' : 'Add stop'}
+          </button>
+          {editingStopId && (
+            <button type="button" className="secondary-button" onClick={cancelStopEdit}>
+              Cancel
+            </button>
+          )}
+        </form>
+        <div className="student-search">
+          <select
+            aria-label="Filter stops by route"
+            value={routeFilter}
+            onChange={(event) => handleFilterChange(event.target.value)}
+          >
+            <option value="">All routes</option>
+            {routes.map((route) => (
+              <option key={route._id} value={route._id}>
+                {route.name}{route.isActive === false ? ' (Inactive)' : ''}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => handleFilterChange(routeFilter)}
+          >
+            Refresh
+          </button>
+        </div>
+        {stopMessage && <p className="status-message">{stopMessage}</p>}
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Route</th>
+                <th>Stop</th>
+                <th>Sequence</th>
+                <th>Pickup time</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loadingStops ? (
+                <tr>
+                  <td colSpan="5" className="empty-cell">Loading stops...</td>
+                </tr>
+              ) : (
+                stops.map((stop) => (
+                  <tr key={stop._id}>
+                    <td>{stop.routeId?.name || 'Unknown route'}</td>
+                    <td>{stop.name}</td>
+                    <td>{stop.sequence}</td>
+                    <td>{stop.pickupTime || '—'}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => {
+                          setEditingStopId(stop._id);
+                          setStopForm({
+                            routeId: referenceId(stop.routeId),
+                            name: stop.name,
+                            sequence: stop.sequence,
+                            pickupTime: stop.pickupTime || '',
+                          });
+                          setStopMessage('');
+                        }}
+                      >
+                        Edit
+                      </button>{' '}
+                      <button
+                        type="button"
+                        className="danger-button"
+                        onClick={() => deleteStop(stop._id)}
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+              {!loadingStops && !stops.length && (
+                <tr>
+                  <td colSpan="5" className="empty-cell">
+                    {routeFilter ? 'No stops found for the selected route.' : 'No stops have been added yet.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
 }

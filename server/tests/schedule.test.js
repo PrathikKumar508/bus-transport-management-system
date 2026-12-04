@@ -2,13 +2,23 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import mongoose from 'mongoose';
 import { authorize } from '../middleware/auth.js';
+import Allocation from '../models/Allocation.js';
 import Bus from '../models/Bus.js';
 import Driver from '../models/Driver.js';
 import Route from '../models/Route.js';
 import Schedule from '../models/Schedule.js';
-import { conflictFor, createSchedule, deleteSchedule, updateSchedule, validateScheduleInput } from '../controllers/scheduleController.js';
+import {
+  conflictFor,
+  createSchedule,
+  deleteSchedule,
+  getSchedule,
+  listSchedules,
+  updateSchedule,
+  validateScheduleInput,
+} from '../controllers/scheduleController.js';
 
 const originals = new Map();
+const models = { Allocation, Bus, Driver, Route, Schedule };
 
 function mock(model, method, implementation) {
   const key = `${model.modelName}.${method}`;
@@ -17,50 +27,115 @@ function mock(model, method, implementation) {
 }
 
 function response() {
-  return { statusCode: 200, body: undefined, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  return {
+    statusCode: 200,
+    body: undefined,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
+  };
 }
 
 function query(value) {
-  return { populate() { return this; }, sort() { return Promise.resolve(value); }, then(resolve, reject) { return Promise.resolve(value).then(resolve, reject); } };
+  return {
+    populate() { return this; },
+    sort() { return this; },
+    then(resolve, reject) { return Promise.resolve(value).then(resolve, reject); },
+  };
 }
 
-function id() { return new mongoose.Types.ObjectId(); }
+function id() {
+  return new mongoose.Types.ObjectId();
+}
 
 afterEach(() => {
   for (const [key, implementation] of originals) {
     const [modelName, method] = key.split('.');
-    const model = { Bus, Driver, Route, Schedule }[modelName];
-    model[method] = implementation;
+    models[modelName][method] = implementation;
   }
   originals.clear();
 });
 
-describe('schedule validation and conflicts', () => {
-  it('rejects invalid IDs, invalid weekdays, and reversed times', () => {
+describe('schedule validation and conflicts', { concurrency: false }, () => {
+  it('rejects invalid IDs, invalid weekdays, invalid times, and reversed times', () => {
+    assert.equal(validateScheduleInput(null), 'Bus, driver, route, departure time, arrival time and weekdays are required');
     assert.equal(validateScheduleInput({ busId: 'bad', driverId: id(), routeId: id(), departureTime: '08:00', arrivalTime: '09:00', daysOfWeek: ['monday'] }), 'Bus, driver or route ID is invalid');
+    assert.equal(validateScheduleInput({ busId: id(), driverId: id(), routeId: id(), departureTime: '25:00', arrivalTime: '09:00', daysOfWeek: ['monday'] }), 'Times must use HH:mm format');
     assert.equal(validateScheduleInput({ busId: id(), driverId: id(), routeId: id(), departureTime: '09:00', arrivalTime: '08:00', daysOfWeek: ['monday'] }), 'Arrival time must be later than departure time');
+    assert.equal(validateScheduleInput({ busId: id(), driverId: id(), routeId: id(), departureTime: '08:00', arrivalTime: '08:00', daysOfWeek: ['monday'] }), 'Arrival time must be later than departure time');
     assert.equal(validateScheduleInput({ busId: id(), driverId: id(), routeId: id(), departureTime: '08:00', arrivalTime: '09:00', daysOfWeek: ['monday', 'monday'] }), 'Weekdays must be valid, non-duplicate weekday names');
+    assert.equal(validateScheduleInput({ busId: id(), driverId: id(), routeId: id(), departureTime: '08:00', arrivalTime: '09:00', daysOfWeek: ['funday'] }), 'Weekdays must be valid, non-duplicate weekday names');
+    assert.equal(validateScheduleInput({ busId: id(), driverId: id(), routeId: id(), departureTime: '08:00', arrivalTime: '09:00', daysOfWeek: ['monday'], isActive: 'true' }), 'isActive must be boolean');
   });
 
-  it('allows different weekdays and non-overlapping schedules', async () => {
-    const busId = id(); const driverId = id();
+  it('enforces unique non-empty weekdays at the Mongoose schema level', () => {
+    const duplicateDays = new Schedule({
+      busId: id(),
+      driverId: id(),
+      routeId: id(),
+      departureTime: '08:00',
+      arrivalTime: '09:00',
+      daysOfWeek: ['monday', 'monday'],
+    });
+    const validation = duplicateDays.validateSync();
+    assert.ok(validation?.errors?.daysOfWeek);
+  });
+
+  it('allows different weekdays, back-to-back times, and self-exclusion on update', async () => {
+    const busId = id();
+    const driverId = id();
+    const scheduleId = id();
     mock(Schedule, 'find', async () => [
-      { _id: id(), busId, driverId, daysOfWeek: ['monday'], departureTime: '08:00', arrivalTime: '09:00' },
+      { _id: scheduleId, busId, driverId, daysOfWeek: ['monday'], departureTime: '08:00', arrivalTime: '09:00' },
     ]);
     assert.equal(await conflictFor({ busId, driverId, daysOfWeek: ['tuesday'], departureTime: '08:30', arrivalTime: '09:30' }), null);
     assert.equal(await conflictFor({ busId, driverId, daysOfWeek: ['monday'], departureTime: '09:00', arrivalTime: '10:00' }), null);
+    assert.equal(await conflictFor({ busId, driverId, daysOfWeek: ['monday'], departureTime: '08:15', arrivalTime: '09:15' }, scheduleId), null);
   });
 
   it('reports bus and driver conflicts on common weekdays', async () => {
-    const busId = id(); const driverId = id();
+    const busId = id();
+    const driverId = id();
     mock(Schedule, 'find', async () => [{ _id: id(), busId, driverId: id(), daysOfWeek: ['friday'], departureTime: '08:00', arrivalTime: '10:00' }]);
     assert.match(await conflictFor({ busId, driverId, daysOfWeek: ['friday'], departureTime: '09:00', arrivalTime: '11:00' }), /Bus/);
     mock(Schedule, 'find', async () => [{ _id: id(), busId: id(), driverId, daysOfWeek: ['friday'], departureTime: '08:00', arrivalTime: '10:00' }]);
-    assert.match(await conflictFor({ busId: id(), driverId, daysOfWeek: ['friday'], departureTime: '09:00', arrivalTime: '11:00' }), /Driver/);
+    assert.match(await conflictFor({ busId, driverId, daysOfWeek: ['friday'], departureTime: '09:00', arrivalTime: '11:00' }), /Driver/);
+  });
+
+  it('lists and retrieves schedules and rejects invalid filter or ID params', async () => {
+    const badFilterRes = response();
+    await listSchedules({ query: { routeId: 'bad-id' } }, badFilterRes);
+    assert.equal(badFilterRes.statusCode, 400);
+
+    const badActiveRes = response();
+    await listSchedules({ query: { isActive: 'invalid' } }, badActiveRes);
+    assert.equal(badActiveRes.statusCode, 400);
+
+    let seenFilter;
+    mock(Schedule, 'find', (filter) => {
+      seenFilter = filter;
+      return query([{ _id: id(), isActive: true }]);
+    });
+    const listRes = response();
+    await listSchedules({ query: { isActive: 'true' } }, listRes);
+    assert.equal(listRes.statusCode, 200);
+    assert.equal(listRes.body.schedules.length, 1);
+    assert.deepEqual(seenFilter, { isActive: true });
+
+    const invalidGetRes = response();
+    await getSchedule({ params: { id: 'bad-id' } }, invalidGetRes);
+    assert.equal(invalidGetRes.statusCode, 400);
+
+    mock(Schedule, 'findById', () => query(null));
+    const missingGetRes = response();
+    await getSchedule({ params: { id: id().toString() } }, missingGetRes);
+    assert.equal(missingGetRes.statusCode, 404);
   });
 
   it('creates, updates and deactivates a schedule with named responses', async () => {
-    const busId = id(); const driverId = id(); const routeId = id(); const scheduleId = id();
+    const busId = id();
+    const driverId = id();
+    const routeId = id();
+    const scheduleId = id();
     mock(Bus, 'findById', async () => ({ _id: busId, status: 'available' }));
     mock(Driver, 'findById', async () => ({ _id: driverId, status: 'available' }));
     mock(Route, 'findById', async () => ({ _id: routeId, isActive: true }));
@@ -68,25 +143,106 @@ describe('schedule validation and conflicts', () => {
     mock(Schedule, 'create', async (body) => ({ _id: scheduleId, ...body }));
     mock(Schedule, 'findById', () => query({ _id: scheduleId, busId, driverId, routeId, isActive: true }));
     mock(Schedule, 'findByIdAndUpdate', async (_id, update) => ({ _id: scheduleId, ...update }));
-    const body = { busId: busId.toString(), driverId: driverId.toString(), routeId: routeId.toString(), departureTime: '08:00', arrivalTime: '09:00', daysOfWeek: ['monday'] };
-    const createResponse = response(); await createSchedule({ body }, createResponse);
-    assert.equal(createResponse.statusCode, 201); assert.equal(createResponse.body.schedule._id, scheduleId);
-    const updateResponse = response(); await updateSchedule({ params: { id: scheduleId.toString() }, body: { ...body, isActive: true } }, updateResponse);
-    assert.equal(updateResponse.statusCode, 200); assert.equal(updateResponse.body.schedule.isActive, true);
-    const deleteResponse = response(); await deleteSchedule({ params: { id: scheduleId.toString() } }, deleteResponse);
-    assert.equal(deleteResponse.statusCode, 200); assert.equal(deleteResponse.body.schedule.isActive, false);
+
+    const body = {
+      busId: busId.toString(),
+      driverId: driverId.toString(),
+      routeId: routeId.toString(),
+      departureTime: '08:00',
+      arrivalTime: '09:00',
+      daysOfWeek: ['monday'],
+    };
+
+    const createResponse = response();
+    await createSchedule({ body }, createResponse);
+    assert.equal(createResponse.statusCode, 201);
+    assert.equal(createResponse.body.schedule._id, scheduleId);
+
+    const updateResponse = response();
+    await updateSchedule({ params: { id: scheduleId.toString() }, body: { ...body, isActive: true } }, updateResponse);
+    assert.equal(updateResponse.statusCode, 200);
+    assert.equal(updateResponse.body.schedule.isActive, true);
+
+    const deleteResponse = response();
+    await deleteSchedule({ params: { id: scheduleId.toString() } }, deleteResponse);
+    assert.equal(deleteResponse.statusCode, 200);
+    assert.equal(deleteResponse.body.schedule.isActive, false);
+  });
+
+  it('skips conflict checks for inactive schedules and blocks route changes with active allocations', async () => {
+    const busId = id();
+    const driverId = id();
+    const routeA = id();
+    const routeB = id();
+    const scheduleId = id();
+
+    mock(Bus, 'findById', async () => ({ _id: busId, status: 'active' }));
+    mock(Driver, 'findById', async () => ({ _id: driverId, status: 'assigned' }));
+    mock(Route, 'findById', async () => ({ _id: routeA, isActive: true }));
+    mock(Schedule, 'find', async () => [{ _id: id(), busId, driverId, daysOfWeek: ['monday'], departureTime: '08:00', arrivalTime: '09:00' }]);
+    mock(Schedule, 'create', async (payload) => ({ _id: scheduleId, ...payload }));
+    mock(Schedule, 'findById', () => query({ _id: scheduleId, busId, driverId, routeId: routeA, isActive: false }));
+
+    const inactiveCreateRes = response();
+    await createSchedule({
+      body: {
+        busId: busId.toString(),
+        driverId: driverId.toString(),
+        routeId: routeA.toString(),
+        departureTime: '08:00',
+        arrivalTime: '09:00',
+        daysOfWeek: ['monday'],
+        isActive: false,
+      },
+    }, inactiveCreateRes);
+    assert.equal(inactiveCreateRes.statusCode, 201);
+
+    mock(Allocation, 'countDocuments', async () => 1);
+    const routeChangeRes = response();
+    await updateSchedule({
+      params: { id: scheduleId.toString() },
+      body: {
+        busId: busId.toString(),
+        driverId: driverId.toString(),
+        routeId: routeB.toString(),
+        departureTime: '08:00',
+        arrivalTime: '09:00',
+        daysOfWeek: ['monday'],
+        isActive: true,
+      },
+    }, routeChangeRes);
+    assert.equal(routeChangeRes.statusCode, 409);
+    assert.match(routeChangeRes.body.message, /Cannot change route/);
   });
 
   it('rejects inactive references and non-admin access', async () => {
     mock(Bus, 'findById', async () => ({ status: 'maintenance' }));
     mock(Driver, 'findById', async () => ({ status: 'available' }));
     mock(Route, 'findById', async () => ({ isActive: true }));
-    const res = response();
+    const busRes = response();
     const body = { busId: id().toString(), driverId: id().toString(), routeId: id().toString(), departureTime: '08:00', arrivalTime: '09:00', daysOfWeek: ['monday'] };
-    await createSchedule({ body }, res);
-    assert.equal(res.statusCode, 400); assert.match(res.body.message, /Bus is not available/);
-    const authResponse = response(); let called = false;
+    await createSchedule({ body }, busRes);
+    assert.equal(busRes.statusCode, 400);
+    assert.match(busRes.body.message, /Bus is not available/);
+
+    mock(Bus, 'findById', async () => ({ status: 'available' }));
+    mock(Driver, 'findById', async () => ({ status: 'inactive' }));
+    const driverRes = response();
+    await createSchedule({ body }, driverRes);
+    assert.equal(driverRes.statusCode, 400);
+    assert.match(driverRes.body.message, /Driver is inactive/);
+
+    mock(Driver, 'findById', async () => ({ status: 'available' }));
+    mock(Route, 'findById', async () => ({ isActive: false }));
+    const routeRes = response();
+    await createSchedule({ body }, routeRes);
+    assert.equal(routeRes.statusCode, 400);
+    assert.match(routeRes.body.message, /Route is inactive/);
+
+    const authResponse = response();
+    let called = false;
     authorize('admin')({ user: { role: 'student' } }, authResponse, () => { called = true; });
-    assert.equal(authResponse.statusCode, 403); assert.equal(called, false);
+    assert.equal(authResponse.statusCode, 403);
+    assert.equal(called, false);
   });
 });
