@@ -4,6 +4,8 @@ import Route from '../models/Route.js';
 import Schedule from '../models/Schedule.js';
 import Stop from '../models/Stop.js';
 
+const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 function validId(id) {
   return (typeof id === 'string' || id instanceof mongoose.Types.ObjectId) && mongoose.isValidObjectId(id);
 }
@@ -19,7 +21,13 @@ function validateStopInput(body) {
   if (typeof sequence === 'boolean' || (typeof sequence !== 'number' && typeof sequence !== 'string') || !Number.isInteger(Number(sequence)) || Number(sequence) < 1) {
     return 'Sequence must be a positive whole number';
   }
-  if (pickupTime !== undefined && typeof pickupTime !== 'string') return 'Pickup time must be text';
+  if (pickupTime !== undefined) {
+    if (typeof pickupTime !== 'string') return 'Pickup time must be text';
+    const trimmedPickupTime = pickupTime.trim();
+    if (trimmedPickupTime && !timePattern.test(trimmedPickupTime)) {
+      return 'Pickup time must use HH:mm format';
+    }
+  }
   return null;
 }
 

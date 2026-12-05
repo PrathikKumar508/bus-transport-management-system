@@ -3,6 +3,7 @@ import { apiUrl, authHeaders } from './api.js';
 
 const emptyRoute = { name: '', description: '', isActive: true };
 const emptyStop = { routeId: '', name: '', sequence: '', pickupTime: '' };
+const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function referenceId(reference) {
   if (!reference) return '';
@@ -89,11 +90,24 @@ export default function RouteStopManagement() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Unable to save route');
-      await Promise.all([loadRoutes(), loadStops(routeFilter)]);
-      window.dispatchEvent(new Event('ctms:routes-updated'));
+      const wasEditing = Boolean(editingRouteId);
       setRouteForm(emptyRoute);
       setEditingRouteId(null);
-      setRouteMessage(editingRouteId ? 'Route updated successfully.' : 'Route saved successfully.');
+      window.dispatchEvent(new Event('ctms:routes-updated'));
+      setRouteMessage(wasEditing ? 'Route updated successfully.' : 'Route saved successfully.');
+
+      const [routesResult, stopsResult] = await Promise.allSettled([
+        loadRoutes(),
+        loadStops(routeFilter),
+      ]);
+      if (routesResult.status === 'rejected') {
+        setRouteMessage(
+          `${wasEditing ? 'Route updated' : 'Route saved'}, but unable to refresh routes: ${routesResult.reason?.message || 'Unknown error'}`,
+        );
+      }
+      if (stopsResult.status === 'rejected') {
+        setStopMessage(stopsResult.reason?.message || 'Unable to refresh stops');
+      }
     } catch (error) {
       setRouteMessage(error.message || 'Unable to save route');
     } finally {
@@ -143,9 +157,19 @@ export default function RouteStopManagement() {
       }
       const nextFilter = routeFilter === id ? '' : routeFilter;
       if (nextFilter !== routeFilter) setRouteFilter('');
-      await Promise.all([loadRoutes(), loadStops(nextFilter)]);
       window.dispatchEvent(new Event('ctms:routes-updated'));
       setRouteMessage('Route deleted successfully.');
+
+      const [routesResult, stopsResult] = await Promise.allSettled([
+        loadRoutes(),
+        loadStops(nextFilter),
+      ]);
+      if (routesResult.status === 'rejected') {
+        setRouteMessage(`Route deleted, but unable to refresh routes: ${routesResult.reason?.message || 'Unknown error'}`);
+      }
+      if (stopsResult.status === 'rejected') {
+        setStopMessage(stopsResult.reason?.message || 'Unable to refresh stops');
+      }
     } catch (error) {
       setRouteMessage(error.message || 'Unable to delete route');
     }
@@ -154,6 +178,7 @@ export default function RouteStopManagement() {
   async function saveStop(event) {
     event.preventDefault();
     const trimmedName = stopForm.name.trim();
+    const trimmedPickupTime = stopForm.pickupTime.trim();
     const sequenceNumber = Number(stopForm.sequence);
     if (!stopForm.routeId) {
       setStopMessage('Please select a route.');
@@ -165,6 +190,10 @@ export default function RouteStopManagement() {
     }
     if (!Number.isInteger(sequenceNumber) || sequenceNumber < 1) {
       setStopMessage('Sequence must be a positive whole number.');
+      return;
+    }
+    if (trimmedPickupTime && !timePattern.test(trimmedPickupTime)) {
+      setStopMessage('Pickup time must use HH:mm format (e.g. 07:30).');
       return;
     }
 
@@ -180,16 +209,22 @@ export default function RouteStopManagement() {
             routeId: stopForm.routeId,
             name: trimmedName,
             sequence: sequenceNumber,
-            pickupTime: stopForm.pickupTime.trim(),
+            pickupTime: trimmedPickupTime,
           }),
         },
       );
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Unable to save stop');
-      await loadStops(routeFilter);
+      const wasEditing = Boolean(editingStopId);
       setStopForm(emptyStop);
       setEditingStopId(null);
-      setStopMessage(editingStopId ? 'Stop updated successfully.' : 'Stop saved successfully.');
+      window.dispatchEvent(new Event('ctms:stops-updated'));
+      setStopMessage(wasEditing ? 'Stop updated successfully.' : 'Stop saved successfully.');
+      try {
+        await loadStops(routeFilter);
+      } catch (refreshError) {
+        setStopMessage(`${wasEditing ? 'Stop updated' : 'Stop saved'}, but unable to refresh stops: ${refreshError.message}`);
+      }
     } catch (error) {
       setStopMessage(error.message || 'Unable to save stop');
     } finally {
@@ -210,8 +245,13 @@ export default function RouteStopManagement() {
         setEditingStopId(null);
         setStopForm(emptyStop);
       }
-      await loadStops(routeFilter);
+      window.dispatchEvent(new Event('ctms:stops-updated'));
       setStopMessage('Stop deleted successfully.');
+      try {
+        await loadStops(routeFilter);
+      } catch (refreshError) {
+        setStopMessage(`Stop deleted, but unable to refresh stops: ${refreshError.message}`);
+      }
     } catch (error) {
       setStopMessage(error.message || 'Unable to delete stop');
     }

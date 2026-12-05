@@ -120,11 +120,55 @@ describe('route and stop validation', { concurrency: false }, () => {
     await createRoute({ body: { name: 'North Loop' } }, dupRes);
     assert.equal(dupRes.statusCode, 409);
 
+    mock(Schedule, 'countDocuments', async () => 0);
+    mock(Allocation, 'countDocuments', async () => 0);
     mock(Route, 'findByIdAndUpdate', async (_id, payload) => ({ _id: routeId, ...payload }));
     const updateRes = response();
     await updateRoute({ params: { id: routeId.toString() }, body: { name: 'North Loop', isActive: false } }, updateRes);
     assert.equal(updateRes.statusCode, 200);
     assert.equal(updateRes.body.route.isActive, false);
+  });
+
+  it('blocks deactivating a route with active schedules or allocations and validates update errors', async () => {
+    const routeId = id();
+
+    const invalidUpdateRes = response();
+    await updateRoute({ params: { id: 'bad-id' }, body: { name: 'North Loop', isActive: true } }, invalidUpdateRes);
+    assert.equal(invalidUpdateRes.statusCode, 400);
+
+    mock(Schedule, 'countDocuments', async () => 1);
+    mock(Allocation, 'countDocuments', async () => 0);
+    const activeScheduleRes = response();
+    await updateRoute({ params: { id: routeId.toString() }, body: { name: 'North Loop', isActive: false } }, activeScheduleRes);
+    assert.equal(activeScheduleRes.statusCode, 409);
+    assert.match(activeScheduleRes.body.message, /Cannot deactivate a route/);
+
+    mock(Schedule, 'countDocuments', async () => 0);
+    mock(Allocation, 'countDocuments', async () => 2);
+    const activeAllocRes = response();
+    await updateRoute({ params: { id: routeId.toString() }, body: { name: 'North Loop', isActive: false } }, activeAllocRes);
+    assert.equal(activeAllocRes.statusCode, 409);
+    assert.match(activeAllocRes.body.message, /Cannot deactivate a route/);
+
+    mock(Schedule, 'countDocuments', async () => 1);
+    mock(Allocation, 'countDocuments', async () => 1);
+    mock(Route, 'findByIdAndUpdate', async (_id, payload) => ({ _id: routeId, ...payload }));
+    const renameActiveRes = response();
+    await updateRoute({ params: { id: routeId.toString() }, body: { name: 'North Express', isActive: true } }, renameActiveRes);
+    assert.equal(renameActiveRes.statusCode, 200);
+    assert.equal(renameActiveRes.body.route.name, 'North Express');
+
+    mock(Route, 'findByIdAndUpdate', async () => null);
+    const missingRes = response();
+    await updateRoute({ params: { id: routeId.toString() }, body: { name: 'North Express', isActive: true } }, missingRes);
+    assert.equal(missingRes.statusCode, 404);
+
+    const dupError = new Error('duplicate');
+    dupError.code = 11000;
+    mock(Route, 'findByIdAndUpdate', async () => { throw dupError; });
+    const dupUpdateRes = response();
+    await updateRoute({ params: { id: routeId.toString() }, body: { name: 'Existing Loop', isActive: true } }, dupUpdateRes);
+    assert.equal(dupUpdateRes.statusCode, 409);
   });
 
   it('blocks route deletion while stops, schedules, or active allocations reference it', async () => {
@@ -143,12 +187,59 @@ describe('route and stop validation', { concurrency: false }, () => {
     assert.match(scheduleRes.body.message, /schedules or allocations/);
 
     mock(Schedule, 'countDocuments', async () => 0);
+    mock(Allocation, 'countDocuments', async () => 1);
+    const allocRes = response();
+    await deleteRoute({ params: { id: id().toString() } }, allocRes);
+    assert.equal(allocRes.statusCode, 409);
+    assert.match(allocRes.body.message, /schedules or allocations/);
+
     mock(Allocation, 'countDocuments', async () => 0);
+    mock(Route, 'findByIdAndDelete', async () => null);
+    const missingDeleteRes = response();
+    await deleteRoute({ params: { id: id().toString() } }, missingDeleteRes);
+    assert.equal(missingDeleteRes.statusCode, 404);
+
     mock(Route, 'findByIdAndDelete', async (routeId) => ({ _id: routeId, name: 'Unused' }));
     const okRes = response();
     await deleteRoute({ params: { id: id().toString() } }, okRes);
     assert.equal(okRes.statusCode, 200);
     assert.match(okRes.body.message, /deleted successfully/);
+  });
+
+  it('validates optional stop pickupTime at controller and Mongoose schema levels', async () => {
+    const validRouteId = id().toString();
+    assert.equal(validateStopInput({ routeId: validRouteId, name: 'Gate', sequence: 1, pickupTime: '' }), null);
+    assert.equal(validateStopInput({ routeId: validRouteId, name: 'Gate', sequence: 1, pickupTime: '   ' }), null);
+    assert.equal(validateStopInput({ routeId: validRouteId, name: 'Gate', sequence: 1, pickupTime: ' 07:30 ' }), null);
+    assert.equal(validateStopInput({ routeId: validRouteId, name: 'Gate', sequence: 1, pickupTime: 730 }), 'Pickup time must be text');
+    assert.equal(validateStopInput({ routeId: validRouteId, name: 'Gate', sequence: 1, pickupTime: '7:30' }), 'Pickup time must use HH:mm format');
+    assert.equal(validateStopInput({ routeId: validRouteId, name: 'Gate', sequence: 1, pickupTime: '24:00' }), 'Pickup time must use HH:mm format');
+    assert.equal(validateStopInput({ routeId: validRouteId, name: 'Gate', sequence: 1, pickupTime: '12:60' }), 'Pickup time must use HH:mm format');
+    assert.equal(validateStopInput({ routeId: validRouteId, name: 'Gate', sequence: 1, pickupTime: 'morning' }), 'Pickup time must use HH:mm format');
+
+    const validStop = new Stop({ routeId: id(), name: 'Main Gate', sequence: 1, pickupTime: '07:30' });
+    assert.equal(validStop.validateSync(), undefined);
+
+    const clearedStop = new Stop({ routeId: id(), name: 'Main Gate', sequence: 1, pickupTime: '   ' });
+    assert.equal(clearedStop.validateSync(), undefined);
+    assert.equal(clearedStop.pickupTime, '');
+
+    const badSchemaStop = new Stop({ routeId: id(), name: 'Main Gate', sequence: 1, pickupTime: '25:00' });
+    assert.ok(badSchemaStop.validateSync()?.errors?.pickupTime);
+
+    const badCreateRes = response();
+    await createStop({ params: { routeId: validRouteId }, body: { name: 'Main Gate', sequence: 1, pickupTime: '7:30 AM' } }, badCreateRes);
+    assert.equal(badCreateRes.statusCode, 400);
+    assert.equal(badCreateRes.body.message, 'Pickup time must use HH:mm format');
+
+    const stopId = id();
+    mock(Route, 'exists', async () => true);
+    mock(Stop, 'findById', async () => ({ _id: stopId, routeId: validRouteId, name: 'Main Gate', sequence: 1, pickupTime: '07:30' }));
+    mock(Stop, 'findByIdAndUpdate', async (_id, payload) => ({ _id: stopId, ...payload }));
+    const clearRes = response();
+    await updateStop({ params: { id: stopId.toString() }, body: { routeId: validRouteId, name: 'Main Gate', sequence: 1, pickupTime: '   ' } }, clearRes);
+    assert.equal(clearRes.statusCode, 200);
+    assert.equal(clearRes.body.stop.pickupTime, '');
   });
 
   it('validates stop input including sequence edge cases and short names', () => {
@@ -251,6 +342,60 @@ describe('route and stop validation', { concurrency: false }, () => {
     const deleteRes = response();
     await deleteStop({ params: { id: stopId.toString() } }, deleteRes);
     assert.equal(deleteRes.statusCode, 200);
+  });
+
+  it('handles updateStop, deleteStop, and getStopsForSchedule edge cases', async () => {
+    const routeA = id();
+    const routeB = id();
+    const stopId = id();
+
+    const badUpdateIdRes = response();
+    await updateStop({ params: { id: 'bad-id' }, body: { routeId: routeA.toString(), name: 'Gate', sequence: 1 } }, badUpdateIdRes);
+    assert.equal(badUpdateIdRes.statusCode, 400);
+
+    mock(Route, 'exists', async () => false);
+    const missingRouteRes = response();
+    await updateStop({ params: { id: stopId.toString() }, body: { routeId: routeA.toString(), name: 'Gate', sequence: 1 } }, missingRouteRes);
+    assert.equal(missingRouteRes.statusCode, 404);
+
+    mock(Route, 'exists', async () => true);
+    mock(Stop, 'findById', async () => null);
+    const missingStopRes = response();
+    await updateStop({ params: { id: stopId.toString() }, body: { routeId: routeA.toString(), name: 'Gate', sequence: 1 } }, missingStopRes);
+    assert.equal(missingStopRes.statusCode, 404);
+
+    mock(Stop, 'findById', async () => ({ _id: stopId, routeId: routeA, name: 'Gate', sequence: 1 }));
+    mock(Allocation, 'countDocuments', async () => 0);
+    mock(Stop, 'findByIdAndUpdate', async (_id, payload) => ({ _id: stopId, ...payload }));
+    const moveAllowedRes = response();
+    await updateStop({ params: { id: stopId.toString() }, body: { routeId: routeB.toString(), name: 'Gate', sequence: 1 } }, moveAllowedRes);
+    assert.equal(moveAllowedRes.statusCode, 200);
+    assert.equal(moveAllowedRes.body.stop.routeId, routeB.toString());
+
+    const dupError = new Error('duplicate');
+    dupError.code = 11000;
+    mock(Stop, 'findByIdAndUpdate', async () => { throw dupError; });
+    const dupUpdateRes = response();
+    await updateStop({ params: { id: stopId.toString() }, body: { routeId: routeB.toString(), name: 'Gate', sequence: 1 } }, dupUpdateRes);
+    assert.equal(dupUpdateRes.statusCode, 409);
+
+    const badDeleteRes = response();
+    await deleteStop({ params: { id: 'bad-id' } }, badDeleteRes);
+    assert.equal(badDeleteRes.statusCode, 400);
+
+    mock(Stop, 'findByIdAndDelete', async () => null);
+    const missingDeleteRes = response();
+    await deleteStop({ params: { id: stopId.toString() } }, missingDeleteRes);
+    assert.equal(missingDeleteRes.statusCode, 404);
+
+    const badSchedRes = response();
+    await getStopsForSchedule({ params: { scheduleId: 'bad-id' } }, badSchedRes);
+    assert.equal(badSchedRes.statusCode, 400);
+
+    mock(Schedule, 'findById', () => query(null));
+    const missingSchedRes = response();
+    await getStopsForSchedule({ params: { scheduleId: id().toString() } }, missingSchedRes);
+    assert.equal(missingSchedRes.statusCode, 404);
   });
 
   it('protects management middleware from non-admin users', () => {

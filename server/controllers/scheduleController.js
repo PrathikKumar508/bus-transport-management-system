@@ -49,7 +49,10 @@ function buildSchedulePayload(body) {
   return payload;
 }
 
-async function findReferences({ busId, driverId, routeId }) {
+async function findReferences(
+  { busId, driverId, routeId },
+  { requireAvailableBus = true, requireAvailableDriver = true, requireActiveRoute = true } = {},
+) {
   const [bus, driver, route] = await Promise.all([
     Bus.findById(busId),
     Driver.findById(driverId),
@@ -58,11 +61,17 @@ async function findReferences({ busId, driverId, routeId }) {
   if (!bus) return { message: 'Bus not found' };
   if (!driver) return { message: 'Driver not found' };
   if (!route) return { message: 'Route not found' };
-  if (!['available', 'active'].includes(bus.status)) return { message: 'Bus is not available for assignment' };
-  if (driver.status === 'inactive') return { message: 'Driver is inactive and cannot be assigned' };
+  if (requireAvailableBus && !['available', 'active'].includes(bus.status)) {
+    return { message: 'Bus is not available for assignment' };
+  }
+  if (requireAvailableDriver && driver.status === 'inactive') {
+    return { message: 'Driver is inactive and cannot be assigned' };
+  }
   // Older route documents may not have the later-added flag; only an explicit
   // false value should make a route unavailable for scheduling.
-  if (route.isActive === false) return { message: 'Route is inactive and cannot be scheduled' };
+  if (requireActiveRoute && route.isActive === false) {
+    return { message: 'Route is inactive and cannot be scheduled' };
+  }
   return { bus, driver, route };
 }
 
@@ -153,15 +162,34 @@ export async function updateSchedule(request, response) {
     const existing = await Schedule.findById(request.params.id);
     if (!existing) return response.status(404).json({ message: 'Schedule not found' });
     const existingRouteId = existing.routeId?._id?.toString() || existing.routeId?.toString();
-    if (existingRouteId && existingRouteId !== request.body.routeId.toString()) {
+    const existingBusId = existing.busId?._id?.toString() || existing.busId?.toString();
+    const existingDriverId = existing.driverId?._id?.toString() || existing.driverId?.toString();
+    const routeChanged = Boolean(existingRouteId && existingRouteId !== request.body.routeId.toString());
+    const busChanged = Boolean(existingBusId && existingBusId !== request.body.busId.toString());
+    const driverChanged = Boolean(existingDriverId && existingDriverId !== request.body.driverId.toString());
+    const nextIsActive = request.body.isActive !== undefined ? request.body.isActive : existing.isActive !== false;
+    const isDeactivating = nextIsActive === false;
+
+    if (routeChanged || busChanged || isDeactivating) {
       const activeAllocationCount = await Allocation.countDocuments({ scheduleId: request.params.id, status: 'active' });
       if (activeAllocationCount > 0) {
-        return response.status(409).json({ message: 'Cannot change route for a schedule with active student allocations' });
+        if (routeChanged) {
+          return response.status(409).json({ message: 'Cannot change route for a schedule with active student allocations' });
+        }
+        if (busChanged) {
+          return response.status(409).json({ message: 'Cannot change bus for a schedule with active student allocations' });
+        }
+        return response.status(409).json({ message: 'Cannot deactivate a schedule with active student allocations' });
       }
     }
-    const references = await findReferences(request.body);
+
+    const references = await findReferences(request.body, {
+      requireAvailableBus: nextIsActive || busChanged,
+      requireAvailableDriver: nextIsActive || driverChanged,
+      requireActiveRoute: nextIsActive || routeChanged,
+    });
     if (references.message) return response.status(400).json({ message: references.message });
-    const conflict = request.body.isActive === false ? null : await conflictFor(request.body, request.params.id);
+    const conflict = nextIsActive === false ? null : await conflictFor(request.body, request.params.id);
     if (conflict) return response.status(409).json({ message: conflict });
     const schedule = await Schedule.findByIdAndUpdate(request.params.id, buildSchedulePayload(request.body), { new: true, runValidators: true });
     if (!schedule) return response.status(404).json({ message: 'Schedule not found' });
@@ -176,6 +204,10 @@ export async function updateSchedule(request, response) {
 export async function deleteSchedule(request, response) {
   if (!validId(request.params.id)) return response.status(400).json({ message: 'Invalid schedule ID' });
   try {
+    const activeAllocationCount = await Allocation.countDocuments({ scheduleId: request.params.id, status: 'active' });
+    if (activeAllocationCount > 0) {
+      return response.status(409).json({ message: 'Cannot deactivate a schedule with active student allocations' });
+    }
     const schedule = await Schedule.findByIdAndUpdate(request.params.id, { isActive: false }, { new: true, runValidators: true });
     if (!schedule) return response.status(404).json({ message: 'Schedule not found' });
     return response.json({ schedule, message: 'Schedule deactivated successfully' });
