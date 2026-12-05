@@ -73,6 +73,17 @@ export async function updateRoute(request, response) {
   const validationError = validateRouteInput(request.body);
   if (validationError) return response.status(400).json({ message: validationError });
   try {
+    if (request.body.isActive === false) {
+      const [activeScheduleCount, activeAllocationCount] = await Promise.all([
+        Schedule.countDocuments({ routeId: request.params.id, isActive: true }),
+        Allocation.countDocuments({ routeId: request.params.id, status: 'active' }),
+      ]);
+      if (activeScheduleCount > 0 || activeAllocationCount > 0) {
+        return response.status(409).json({
+          message: 'Cannot deactivate a route referenced by active schedules or active student allocations',
+        });
+      }
+    }
     const route = await Route.findByIdAndUpdate(request.params.id, buildRoutePayload(request.body), { new: true, runValidators: true });
     if (!route) return response.status(404).json({ message: 'Route not found' });
     return response.json({ route });

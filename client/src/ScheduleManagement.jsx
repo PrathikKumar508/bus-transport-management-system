@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiUrl, authHeaders } from './api.js';
 
 const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 const emptySchedule = {
   busId: '',
   driverId: '',
@@ -24,6 +25,11 @@ function referenceId(reference) {
 
 function sortDays(days) {
   return [...days].sort((left, right) => weekdays.indexOf(left) - weekdays.indexOf(right));
+}
+
+function minutes(time) {
+  const [hours, mins] = time.split(':').map(Number);
+  return hours * 60 + mins;
 }
 
 export default function ScheduleManagement() {
@@ -125,9 +131,19 @@ export default function ScheduleManagement() {
       setMessage('Select at least one operating weekday.');
       return;
     }
-    if (form.arrivalTime <= form.departureTime) {
+    if (!timePattern.test(form.departureTime) || !timePattern.test(form.arrivalTime)) {
+      setMessage('Departure and arrival times must use HH:mm format.');
+      return;
+    }
+    if (minutes(form.arrivalTime) <= minutes(form.departureTime)) {
       setMessage('Arrival time must be later than departure time.');
       return;
+    }
+    if (editingId && form.isActive === false) {
+      const existingSchedule = schedules.find((item) => item._id === editingId);
+      if (existingSchedule?.isActive !== false && !window.confirm('Deactivate this schedule?')) {
+        return;
+      }
     }
 
     setSaving(true);
