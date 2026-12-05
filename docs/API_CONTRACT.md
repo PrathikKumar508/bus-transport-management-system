@@ -312,6 +312,20 @@ Example request:
 }
 ```
 
+### Bus Service Status & Delay Notifications
+
+`ServiceStatus` tracks the live operational status and optional delay notice for an active schedule (`on_time | delayed | departed | completed | cancelled`), with `delayMinutes` (`1..240` when `delayed`, `0` otherwise) and optional `message` (up to 240 characters).
+
+| Method | Endpoint | Access | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/student/service-status` | Authenticated student only | Return live service status for the authenticated student's active allocation |
+| GET | `/api/driver/service-statuses` | Authenticated driver only | List live service statuses for the authenticated driver's active schedules |
+| PUT | `/api/driver/schedules/:scheduleId/service-status` | Authenticated driver only | Create or update live service status for one of the driver's assigned schedules |
+| DELETE | `/api/driver/schedules/:scheduleId/service-status` | Authenticated driver only | Clear the live service status notice for one of the driver's assigned schedules |
+| GET | `/api/allocations/service-statuses` | Admin | List all published schedule service statuses |
+| PUT | `/api/allocations/service-statuses/:scheduleId` | Admin | Publish or update live service status for an active schedule |
+| DELETE | `/api/allocations/service-statuses/:scheduleId` | Admin | Clear the live service status notice for a schedule |
+
 ## Integration rules
 
 - Use `ObjectId` references between collections; do not duplicate full records.
