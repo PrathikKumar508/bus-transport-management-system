@@ -1,0 +1,131 @@
+.service-status-card {
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid #282d2a;
+  border-radius: 12px;
+  background: #0c0e0d;
+}
+
+.service-status-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.service-status-header h3 {
+  margin: 0;
+  color: #f0f3ee;
+  font-size: 1rem;
+}
+
+.service-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.service-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 11px;
+  border: 1px solid #64775b;
+  border-radius: 999px;
+  color: #b4f07a;
+  background: rgb(180 240 122 / 8%);
+  font-size: .74rem;
+  font-weight: 700;
+}
+
+.service-badge-delayed {
+  border-color: #9e7b36;
+  color: #f4cd74;
+  background: rgb(244 205 116 / 10%);
+}
+
+.service-badge-cancelled {
+  border-color: #984743;
+  color: #f3958f;
+  background: rgb(243 149 143 / 10%);
+}
+
+.service-badge-completed {
+  border-color: #4f645a;
+  color: #c5dad0;
+  background: rgb(197 218 208 / 8%);
+}
+
+.service-status-note {
+  margin: 10px 0 0;
+  color: #dfe5de;
+  line-height: 1.5;
+}
+
+.service-status-meta {
+  margin: 6px 0 0;
+  color: #89918b;
+  font-size: .78rem;
+}
+
+.service-status-form {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(110px, .7fr) minmax(200px, 2fr) auto auto;
+  gap: 10px;
+  margin-top: 14px;
+  align-items: center;
+}
+
+.service-status-form select,
+.service-status-form input {
+  width: 100%;
+  min-height: 41px;
+  padding: 10px 12px;
+  border: 1px solid #303833;
+  border-radius: 10px;
+  color: #eef0ed;
+  background: #121514;
+  font: inherit;
+}
+
+.service-status-form > button[type="submit"] {
+  border: 1px solid #b4f07a;
+  border-radius: 10px;
+  padding: 10px 16px;
+  color: #11130e;
+  background: #b4f07a;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.admin-service-form {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr .7fr 1.5fr auto;
+  gap: 10px;
+  margin: 18px 0 10px;
+  align-items: center;
+}
+
+.admin-service-form > button[type="submit"] {
+  border: 1px solid #b4f07a;
+  border-radius: 10px;
+  padding: 12px 17px;
+  color: #11130e;
+  background: #b4f07a;
+  font-weight: 800;
+}
+
+@media (max-width: 900px) {
+  .service-status-form,
+  .admin-service-form {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .service-status-form,
+  .admin-service-form {
+    grid-template-columns: 1fr;
+  }
+}
